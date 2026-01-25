@@ -1,29 +1,52 @@
 package vn.its.agent.app.core;
 
+import java.io.File;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
-public class AgentContext {
-	private final Map<Class<?>, Object> beans = new HashMap<>();
-	private final Map<String, String> properties = new HashMap<>();
+import vn.its.agent.app.props.YamlConfigLoader;
 
-	public void addBean(Class<?> type, Object instance) {
-		beans.put(type, instance);
+public class AgentContext {
+	private final Map<String, Object> beansByName = new HashMap<>();
+	private final Map<Class<?>, List<Object>> beansByType = new HashMap<>();
+	private final YamlConfigLoader yamlConfigLoader = new YamlConfigLoader(new File("config/agent.yaml").toPath());
+	
+	public void addBean(Class<?> type, Object bean) {
+		beansByType.computeIfAbsent(bean.getClass(), k -> new ArrayList<>()).add(bean);
+	}
+
+	public void addBean(String name, Object bean) {
+		beansByName.put(name, bean);
+	}
+
+	public Object getBean(String name) {
+		return beansByName.get(name);
 	}
 
 	public <T> T getBean(Class<T> type) {
-		return type.cast(beans.get(type));
+		List<Object> list = beansByType.get(type);
+		if (list == null || list.isEmpty())
+			return null;
+		if (list.size() > 1)
+			throw new IllegalStateException("Multiple beans found for type: " + type);
+		return type.cast(list.get(0));
 	}
 
 	public boolean contains(Class<?> type) {
-		return beans.containsKey(type);
-	}
-
-	public void addProperty(String key, String value) {
-		properties.put(key, value);
+		return beansByType.containsKey(type);
 	}
 
 	public String getProperty(String key) {
-		return properties.getOrDefault(key, System.getProperty(key, System.getenv(key)));
+		return yamlConfigLoader.getString(key);
+	}
+	
+	public Map getMap(String key) {
+		return yamlConfigLoader.getMap(key);
+	}
+	
+	public List getList(String key) {
+		return yamlConfigLoader.getStringList(key);
 	}
 }

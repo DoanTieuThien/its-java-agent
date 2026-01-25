@@ -87,6 +87,11 @@ public final class SystemConfigKeys {
 		public static final String EXPORT_ENABLED = "agent.export.enabled";
 		public static final String EXPORT_ENDPOINT = "agent.export.endpoint";
 		public static final String EXPORT_PROTOCOL = "agent.export.protocol"; // http / grpc
+		
+		//Server monitor
+		public static final String AGENT_SERVER_HOST = "agent.server.host";
+		public static final String AGENT_SERVER_PORT = "agent.server.port";
+		public static final String AGENT_SERVER_TIMEOUT = "agent.server.time-out";
 	}
 
 	/*

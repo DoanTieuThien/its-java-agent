@@ -3,6 +3,8 @@ package vn.its.agent.app.core;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 
 import org.reflections.Reflections;
@@ -11,37 +13,16 @@ import vn.its.agent.app.anotations.AgentAutowired;
 import vn.its.agent.app.anotations.AgentBean;
 import vn.its.agent.app.anotations.AgentConfiguration;
 import vn.its.agent.app.anotations.AgentPostConstructor;
+import vn.its.agent.app.anotations.AgentService;
 import vn.its.agent.app.anotations.AgentValue;
 
 public class AgentAnnotationLoader {
 
 	public static AgentContext load(String basePackage) {
 		AgentContext ctx = new AgentContext();
-		Reflections reflections = new Reflections(basePackage);
 
-		Set<Class<?>> configClasses = reflections.getTypesAnnotatedWith(AgentConfiguration.class);
-
-		for (Class<?> cfgClass : configClasses) {
-			try {
-				Object cfgInstance = cfgClass.getDeclaredConstructor().newInstance();
-
-				injectValueFields(cfgInstance, ctx);
-				injectAutowiredFields(cfgInstance, ctx);
-				invokePostConstructor(cfgInstance);
-
-				for (Method m : cfgClass.getDeclaredMethods()) {
-					if (m.isAnnotationPresent(AgentBean.class)) {
-						Object bean = createBeanMethod(m, cfgInstance, ctx);
-						injectAutowiredFields(bean, ctx);
-						ctx.addBean(m.getReturnType(), bean);
-					}
-				}
-
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		}
-
+		loadAgentConfigurations(basePackage, ctx);
+		loadAgentServices(basePackage, ctx);
 		return ctx;
 	}
 
@@ -61,10 +42,14 @@ public class AgentAnnotationLoader {
 	private static void injectAutowiredFields(Object instance, AgentContext ctx) throws Exception {
 		for (Field f : instance.getClass().getDeclaredFields()) {
 			if (f.isAnnotationPresent(AgentAutowired.class)) {
-				Object dep = ctx.getBean(f.getType());
+				AgentAutowired ann = f.getDeclaredAnnotation(AgentAutowired.class);
 
 				f.setAccessible(true);
-				f.set(instance, dep);
+				if (!ann.value().isEmpty()) {
+					f.set(instance, ctx.getBean(ann.value()));
+				} else {
+					f.set(instance, ctx.getBean(f.getType()));
+				}
 			}
 		}
 	}
@@ -74,11 +59,23 @@ public class AgentAnnotationLoader {
 		Object[] args = new Object[params.length];
 
 		for (int i = 0; i < params.length; i++) {
-
 			AgentValue val = params[i].getAnnotation(AgentValue.class);
+
 			if (val != null) {
 				String key = extractKey(val.value());
+				Class<?> fieldType = params[i].getType();
+				
+				if (Map.class.isAssignableFrom(fieldType)) {
+					args[i] = ctx.getMap(key);
+					continue;
+				}
+
+				 if (Collection.class.isAssignableFrom(fieldType)) {
+					 args[i] = ctx.getList(key);
+					 continue;
+				 }
 				String v = ctx.getProperty(key);
+
 				args[i] = convert(v, params[i].getType());
 				continue;
 			}
@@ -128,5 +125,58 @@ public class AgentAnnotationLoader {
 		if (type == boolean.class || type == Boolean.class)
 			return Boolean.parseBoolean(v);
 		return v;
+	}
+
+	private static void loadAgentConfigurations(String basePackage, AgentContext ctx) {
+		Reflections reflections = new Reflections(basePackage);
+		Set<Class<?>> configClasses = reflections.getTypesAnnotatedWith(AgentConfiguration.class);
+
+		for (Class<?> cfgClass : configClasses) {
+			try {
+				Object cfgInstance = cfgClass.getDeclaredConstructor().newInstance();
+
+				injectValueFields(cfgInstance, ctx);
+				injectAutowiredFields(cfgInstance, ctx);
+				invokePostConstructor(cfgInstance);
+
+				for (Method m : cfgClass.getDeclaredMethods()) {
+					if (m.isAnnotationPresent(AgentBean.class)) {
+						AgentBean ann = m.getAnnotation(AgentBean.class);
+						String beanName = ann.name();
+						Object bean = createBeanMethod(m, cfgInstance, ctx);
+						injectAutowiredFields(bean, ctx);
+						invokePostConstructor(bean);
+						if (beanName.isEmpty())
+							ctx.addBean(m.getReturnType(), bean);
+						else
+							ctx.addBean(beanName, bean);
+					}
+				}
+
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		}
+	}
+
+	private static void loadAgentServices(String basePackage, AgentContext ctx) {
+		Reflections reflections = new Reflections(basePackage);
+
+		Set<Class<?>> serviceClasses = reflections.getTypesAnnotatedWith(AgentService.class);
+
+		for (Class<?> serviceClass : serviceClasses) {
+			try {
+				Object service = serviceClass.getDeclaredConstructor().newInstance();
+
+				injectValueFields(service, ctx);
+				injectAutowiredFields(service, ctx);
+				invokePostConstructor(service);
+
+				ctx.addBean(serviceClass, service);
+
+			} catch (Exception e) {
+				throw new RuntimeException("Failed to load AgentService: " + serviceClass.getName(), e);
+			}
+		}
 	}
 }
